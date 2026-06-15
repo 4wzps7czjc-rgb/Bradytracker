@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Brady's Workouts"/>
+<title>Brady's Workout Tracker</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f0f13;color:#e8e8f0;min-height:100vh;padding-bottom:60px}
+button{cursor:pointer;font-family:inherit}
+input{font-family:inherit;box-sizing:border-box}
+.header{background:#16161f;border-bottom:1px solid #2a2a3a;padding:20px 16px 16px}
+.header-inner{max-width:680px;margin:0 auto}
+.week-pills{display:flex;gap:6px;margin-top:16px;flex-wrap:wrap}
+.week-btn{padding:6px 14px;border-radius:6px;font-size:13px;position:relative;transition:all .2s}
+.session-tabs{display:flex;border-radius:10px;overflow:hidden;border:1px solid #2a2a3a;margin-top:20px}
+.session-tab{flex:1;padding:10px 6px;border:none;text-align:center;border-right:1px solid #2a2a3a}
+.session-tab:last-child{border-right:none}
+.banner{border-radius:10px;padding:14px 16px;display:flex;gap:16px;flex-wrap:wrap;margin-top:16px}
+.table{border-radius:10px;border:1px solid #2a2a3a;overflow:hidden;margin-top:16px}
+.table-head{display:grid;grid-template-columns:1fr 85px 70px 1fr;background:#1e1e28;padding:10px 12px;gap:6px}
+.table-row{display:grid;grid-template-columns:1fr 85px 70px 1fr;gap:6px;padding:9px 12px;border-top:1px solid #1e1e28;align-items:center}
+.ex-input{background:#1e1e28;border-radius:6px;padding:6px 7px;color:#e8e8f0;font-size:13px;width:100%;outline:none;border:1px solid #2a2a3a}
+.ex-input.filled{border-color:rgba(200,100,100,.4)}
+.prev{margin-top:20px}
+.prev-row{display:flex;justify-content:space-between;padding:8px 16px;border-top:1px solid #1e1e28;background:#0d0d12}
+.content{max-width:680px;margin:0 auto;padding:0 16px}
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="header-inner">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <div>
+        <div style="font-size:11px;letter-spacing:.12em;color:#888;text-transform:uppercase;margin-bottom:4px">Brady's</div>
+        <h1 style="font-size:22px;font-weight:700;color:#fff">Workout Tracker</h1>
+      </div>
+      <div style="text-align:right">
+        <div id="save-status" style="font-size:11px;color:#888;margin-bottom:2px">Week <span id="week-label">1</span> progress</div>
+        <div id="progress-count" style="font-size:13px;font-weight:600"></div>
+      </div>
+    </div>
+    <div class="week-pills" id="week-pills"></div>
+  </div>
+</div>
+
+<div class="content">
+  <div class="session-tabs" id="session-tabs"></div>
+  <div class="banner" id="banner"></div>
+  <div class="table" id="exercise-table"></div>
+  <div class="prev" id="prev-week"></div>
+</div>
+
+<script>
+const WEEKS=8;
+const SESSIONS=[
+  {day:"Monday – Upper Strength",short:"Monday",exercises:["Incline Bench Press","Weighted Dips","Lat Pulldown","T-Bar Row","Lateral Raises","Tricep Pushdowns","Preacher Curls"]},
+  {day:"Tuesday – Lower Strength",short:"Tuesday",exercises:["Hack Squat","Romanian Deadlift","Walking Lunges","Hamstring Curls","Calf Raises","Hanging Leg Raises"]},
+  {day:"Thursday – Upper Hypertrophy",short:"Thursday",exercises:["Incline Bench","Shoulder Press","Pec Deck","Lat Pulldown","Cable Row","Lateral Raises","Tricep Pushdowns","Hammer Curls"]},
+  {day:"Friday – Lower Power",short:"Friday",exercises:["Hack Squat","RDL","Box Jumps","Hamstring Curls","Calf Raises","Cable Crunches"]},
+];
+const RECS={
+  "Monday – Upper Strength":{label:"Strength",sets:"3–4 sets",reps:"4–6 reps",tip:"Heavy load, long rest (2–3 min). Push close to failure.",accent:"#e94560",bg:"#1a1a2e"},
+  "Tuesday – Lower Strength":{label:"Strength",sets:"3–4 sets",reps:"4–6 reps",tip:"Heavy load, long rest (2–3 min). Push close to failure.",accent:"#e94560",bg:"#1a1a2e"},
+  "Thursday – Upper Hypertrophy":{label:"Hypertrophy",sets:"3–4 sets",reps:"8–12 reps",tip:"Moderate load, 60–90 sec rest. Controlled tempo.",accent:"#4CAF50",bg:"#1a2e1a"},
+  "Friday – Lower Power":{label:"Power",sets:"3–5 sets",reps:"3–5 reps (explosive)",tip:"Max intent on each rep. Full rest (2–3 min) between sets.",accent:"#FF9800",bg:"#2e1a1a"},
+};
+const TOTAL=SESSIONS.reduce((a,s)=>a+s.exercises.length,0);
+const STORAGE_KEY="brady-workout-v1";
+
+let week=1, sessionIdx=0;
+let data={};
+
+function load(){try{const d=localStorage.getItem(STORAGE_KEY);if(d)data=JSON.parse(d);}catch(e){}}
+function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}catch(e){}}
+function dbKey(w,day,ex,f){return`${w}|${day}|${ex}|${f}`;}
+function get(w,day,ex,f){return data[dbKey(w,day,ex,f)]||"";}
+function set(w,day,ex,f,v){data[dbKey(w,day,ex,f)]=v;save();}
+
+function countFilled(w){return SESSIONS.reduce((a,s)=>a+s.exercises.filter(ex=>get(w,s.day,ex,"weight")||get(w,s.day,ex,"reps")).length,0);}
+
+function flash(){
+  const el=document.getElementById("save-status");
+  el.textContent="✓ Saved";el.style.color="#4CAF50";
+  setTimeout(()=>{el.textContent=`Week ${week} progress`;el.style.color="#888";},1500);
+}
+
+function renderWeekPills(){
+  const acc=RECS[SESSIONS[sessionIdx].day].accent;
+  const el=document.getElementById("week-pills");
+  el.innerHTML="";
+  for(let w=1;w<=WEEKS;w++){
+    const filled=countFilled(w);
+    const btn=document.createElement("button");
+    btn.className="week-btn";
+    btn.textContent=`W${w}`;
+    if(w===week){
+      btn.style.cssText=`border:1.5px solid ${acc};background:${acc}22;color:${acc};font-weight:700;`;
+    } else {
+      btn.style.cssText=`border:1.5px solid #2a2a3a;background:transparent;color:#888;`;
+      if(filled>0){
+        const dot=document.createElement("span");
+        dot.style.cssText="width:5px;height:5px;border-radius:50%;background:#4CAF50;position:absolute;top:4px;right:4px;";
+        btn.style.position="relative";
+        btn.appendChild(dot);
+      }
+    }
+    btn.onclick=()=>{week=w;render();};
+    el.appendChild(btn);
+  }
+}
+
+function renderTabs(){
+  const el=document.getElementById("session-tabs");
+  el.innerHTML="";
+  SESSIONS.forEach((s,i)=>{
+    const r=RECS[s.day];
+    const isAct=i===sessionIdx;
+    const filled=s.exercises.filter(ex=>get(week,s.day,ex,"weight")).length;
+    const btn=document.createElement("button");
+    btn.className="session-tab";
+    btn.style.cssText=`background:${isAct?r.bg:"#16161f"};border-top:2px solid ${isAct?r.accent:"transparent"};`;
+    btn.innerHTML=`<div style="font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${isAct?r.accent:"#555"}">${r.label}</div><div style="font-size:11px;color:${isAct?"#e8e8f0":"#666"};margin-top:2px">${s.short}</div>${filled>0?`<div style="font-size:10px;color:#4CAF50;margin-top:2px">${filled}/${s.exercises.length} ✓</div>`:""}`;
+    btn.onclick=()=>{sessionIdx=i;render();};
+    el.appendChild(btn);
+  });
+}
+
+function renderBanner(){
+  const rec=RECS[SESSIONS[sessionIdx].day];
+  const el=document.getElementById("banner");
+  el.style.cssText=`border:1px solid ${rec.accent}44;background:${rec.bg};border-radius:10px;padding:14px 16px;display:flex;gap:16px;flex-wrap:wrap;margin-top:16px;`;
+  el.innerHTML=`<div style="flex:1;min-width:160px"><div style="font-size:10px;color:${rec.accent};font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px">${rec.label} Protocol</div><div style="display:flex;gap:16px"><div><div style="font-size:18px;font-weight:800;color:#fff">${rec.reps}</div><div style="font-size:11px;color:#888">per set</div></div><div><div style="font-size:18px;font-weight:800;color:#fff">${rec.sets}</div><div style="font-size:11px;color:#888">per exercise</div></div></div></div><div style="flex:2;min-width:180px;font-size:12px;color:#aaa;line-height:1.5;padding-top:2px">${rec.tip}</div>`;
+}
+
+function renderTable(){
+  const session=SESSIONS[sessionIdx];
+  const rec=RECS[session.day];
+  const el=document.getElementById("exercise-table");
+  el.innerHTML=`<div class="table-head">${["Exercise","Weight","Reps","Notes"].map(h=>`<div style="font-size:10px;color:#666;font-weight:700;text-transform:uppercase;letter-spacing:.08em">${h}</div>`).join("")}</div>`;
+  session.exercises.forEach((ex,i)=>{
+    const w=get(week,session.day,ex,"weight");
+    const r=get(week,session.day,ex,"reps");
+    const n=get(week,session.day,ex,"notes");
+    const row=document.createElement("div");
+    row.className="table-row";
+    row.style.background=i%2===0?"#13131a":"#0f0f16";
+    row.innerHTML=`<div style="font-size:13px;color:#d0d0e0">${ex}</div>
+      <input class="ex-input${w?" filled":""}" value="${w}" placeholder="lbs/kg" data-ex="${ex}" data-field="weight"/>
+      <input class="ex-input${r?" filled":""}" value="${r}" placeholder="${rec.reps.split("–")[0]}" data-ex="${ex}" data-field="reps"/>
+      <input class="ex-input" value="${n}" placeholder="notes…" data-ex="${ex}" data-field="notes"/>`;
+    row.querySelectorAll("input").forEach(inp=>{
+      inp.addEventListener("input",e=>{
+        set(week,session.day,e.target.dataset.ex,e.target.dataset.field,e.target.value);
+        e.target.classList.toggle("filled",!!e.target.value&&e.target.dataset.field!=="notes");
+        if(e.target.dataset.field==="weight"||e.target.dataset.field==="reps"){
+          document.getElementById("progress-count").textContent=`${countFilled(week)}/${TOTAL} logged`;
+        }
+        flash();
+      });
+    });
+    el.appendChild(row);
+  });
+}
+
+function renderPrev(){
+  const session=SESSIONS[sessionIdx];
+  const el=document.getElementById("prev-week");
+  el.innerHTML="";
+  if(week<=1)return;
+  const rows=session.exercises.map(ex=>({ex,w:get(week-1,session.day,ex,"weight"),r:get(week-1,session.day,ex,"reps")})).filter(x=>x.w||x.r);
+  el.innerHTML=`<div style="font-size:11px;color:#666;text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px">↑ Last Week (W${week-1})</div>
+    <div style="border-radius:10px;border:1px solid #2a2a3a;overflow:hidden">
+    ${rows.length?rows.map(({ex,w,r})=>`<div class="prev-row"><span style="font-size:12px;color:#666">${ex}</span><span style="font-size:12px;color:#555">${w}${w&&r?" · ":""}${r?r+" reps":""}</span></div>`).join("")
+    :`<div style="padding:12px 16px;font-size:12px;color:#444;background:#0d0d12">Nothing logged for W${week-1} yet.</div>`}
+    </div>`;
+}
+
+function renderProgress(){
+  const rec=RECS[SESSIONS[sessionIdx].day];
+  document.getElementById("week-label").textContent=week;
+  const pc=document.getElementById("progress-count");
+  pc.textContent=`${countFilled(week)}/${TOTAL} logged`;
+  pc.style.color=rec.accent;
+}
+
+function render(){
+  renderProgress();
+  renderWeekPills();
+  renderTabs();
+  renderBanner();
+  renderTable();
+  renderPrev();
+}
+
+load();
+render();
+</script>
+</body>
+</html>
